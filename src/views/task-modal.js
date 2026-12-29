@@ -86,10 +86,12 @@ export function openTaskModal(id) {
   renderChecklist(t);
   renderComments(t);
   renderAttachments(t);
-  updateTimerUI(t);
 
   const modal = $('taskModal');
   modal.classList.add('active');
+  // After activating: the display only updates while the modal is open, and
+  // would otherwise show the previous task's time until the first tick.
+  updateTimerUI(t);
   startTick();
   trapFocus(modal);
 }
