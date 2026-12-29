@@ -21,6 +21,10 @@ const state = {
 };
 
 let adapter = null;
+let swapSeq = 0;
+let saveQueue = Promise.resolve();
+let persistFailing = false;
+let onPersistError = () => {};
 const listeners = new Set();
 
 export const getTasks = () => state.tasks;
@@ -55,8 +59,22 @@ export function getAdapter() {
  * Called on boot and again whenever auth state changes.
  */
 export async function useAdapter(next) {
+  const seq = ++swapSeq;
+  // Already on the guest board (e.g. auth resolving to "signed out" on boot).
+  if (next.id === 'local' && adapter?.id === 'local') return;
+
+  // Load before switching: if this throws, edits must keep going to the store
+  // they came from, not into an account whose contents we never saw.
+  const loaded = await next.load();
+  if (seq !== swapSeq) return; // a newer session took over while this one loaded
+
+  if (finalizeAllTimers(Date.now())) persistTasks();
+  stopHeartbeat();
+
   adapter = next;
-  const loaded = await adapter.load();
+  // Fresh queue: a stalled cloud write must not hold up the next backend.
+  saveQueue = Promise.resolve();
+  persistFailing = false;
   state.tasks = (loaded.tasks || []).map(normalizeTask).filter(Boolean);
   state.members = (loaded.members || []).filter((m) => typeof m === 'string' && m);
   if (!state.members.length) state.members = ['Me'];
@@ -64,20 +82,49 @@ export async function useAdapter(next) {
   notify();
 }
 
+/** Called when saving starts to fail; again only after a save has succeeded. */
+export function setPersistErrorHandler(fn) {
+  onPersistError = fn;
+}
+
+/**
+ * Saves run strictly one after another. The cloud adapters diff against what
+ * they last wrote, so overlapping saves could resurrect a deleted task or
+ * insert child rows twice.
+ */
+function persist(method, data) {
+  const target = adapter;
+  if (!target) return;
+  saveQueue = saveQueue
+    .then(() => target[method](data))
+    .then(
+      () => {
+        if (target === adapter) persistFailing = false;
+      },
+      (e) => {
+        console.error(`[state] ${method} failed`, e);
+        if (target !== adapter || persistFailing) return;
+        persistFailing = true;
+        onPersistError(e);
+      }
+    );
+}
+
+/** Resolves once every save queued so far has settled. */
+export function whenSaved() {
+  return saveQueue;
+}
+
 function persistTasks() {
-  Promise.resolve(adapter?.saveTasks(state.tasks)).catch((e) =>
-    console.error('[state] task persist failed', e)
-  );
+  persist('saveTasks', state.tasks);
 }
 function persistMembers() {
-  Promise.resolve(adapter?.saveMembers(state.members)).catch((e) =>
-    console.error('[state] member persist failed', e)
-  );
+  persist('saveMembers', [...state.members]);
 }
 function persistActivities() {
-  Promise.resolve(adapter?.saveActivities(state.activities)).catch((e) =>
-    console.error('[state] activity persist failed', e)
-  );
+  // Copied: adapters append activities[0], which must still be this entry
+  // by the time the queue reaches it.
+  persist('saveActivities', [...state.activities]);
 }
 
 /** Persist the current task array without re-rendering — for background writes. */

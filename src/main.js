@@ -11,13 +11,13 @@ import './styles/board.css';
 import './styles/modal.css';
 import './styles/dashboard.css';
 
-import { $, clampStr, releaseFocusTrap } from './util/dom.js';
+import { $, clampStr, localDateStr, releaseFocusTrap } from './util/dom.js';
 import { MAX_NAME_LEN } from './util/task.js';
 import { applyLanguage, toggleLang, pick, t } from './i18n.js';
 import { setStorageErrorHandler } from './util/storage.js';
-import { useAdapter, addTask as addTaskToState, logActivity, subscribe, getTasks } from './state.js';
+import { useAdapter, addTask as addTaskToState, logActivity, subscribe, getTasks, setPersistErrorHandler } from './state.js';
 import { createLocalAdapter } from './storage/local.js';
-import { reconcileTimersOnBoot, installUnloadHandler } from './timer-sync.js';
+import { reconcileTimersOnBoot, installUnloadHandler, applyTimerCarry, flushBeforeSignOut } from './timer-sync.js';
 import { exportData, importData } from './backup.js';
 
 import {
@@ -33,7 +33,7 @@ import {
 import { openTeamModal, addMember, removeMember, renderMemberSelects } from './views/team.js';
 import { openLogModal, clearLog } from './views/log.js';
 import { renderDashboard, destroyCharts } from './views/dashboard.js';
-import { initAuth, signIn, signOut, currentUserName } from './auth/index.js';
+import { initAuth, signIn, signOut, currentUserName, renderAuthChip } from './auth/index.js';
 
 let currentView = 'kanban';
 
@@ -83,6 +83,9 @@ function switchView(view) {
 function closeModal(id) {
   const el = $(id);
   if (!el) return;
+  // Esc leaves the field focused; blur so its `change` fires while the task is
+  // still open, otherwise the edit is dropped.
+  if (el.contains(document.activeElement)) document.activeElement.blur();
   el.classList.remove('active');
   if (id === 'taskModal') onTaskModalClosed();
   releaseFocusTrap();
@@ -114,7 +117,7 @@ function addTask() {
   $('t-img').value = '';
   $('t-priority').value = 'Medium';
   $('t-assignee').value = '';
-  $('t-end').valueAsDate = new Date();
+  $('t-end').value = localDateStr();
   $('t-name').focus();
 }
 
@@ -150,6 +153,7 @@ const clickActions = {
     toggleLang();
     applyLanguage();
     renderMemberSelects();
+    renderAuthChip();
     // Re-render the active view: its labels come from the string table.
     if (currentView === 'calendar') renderCalendar();
     else if (currentView === 'dashboard') renderDashboard();
@@ -171,7 +175,7 @@ const clickActions = {
   addMember,
   clearLog,
   signIn,
-  signOut,
+  signOut: () => flushBeforeSignOut().then(signOut),
   openTask: (el) => openTaskModal(el.dataset.id),
   removeMember: (el) => removeMember(el.dataset.name),
   toggleCheck: (el) => toggleCheckItem(Number(el.dataset.idx)),
@@ -255,6 +259,12 @@ async function boot() {
   setStorageErrorHandler(() =>
     alert(pick('儲存失敗：瀏覽器空間不足或被封鎖', 'Save failed: storage quota exceeded or blocked'))
   );
+  setPersistErrorHandler(() =>
+    alert(pick(
+      '雲端儲存失敗，最近的更改尚未同步。請檢查網絡，或先匯出備份。',
+      'Cloud save failed: recent changes are not synced. Check your connection, or export a backup.'
+    ))
+  );
   applyStoredTheme();
   applyLanguage();
   installEventHandlers();
@@ -265,6 +275,8 @@ async function boot() {
 
   // Re-render whatever view is showing whenever state changes.
   subscribe(() => {
+    // Import and sign-in replace the member list too.
+    renderMemberSelects();
     if (currentView === 'kanban') renderKanban();
     else if (currentView === 'calendar') renderCalendar();
     else if (currentView === 'dashboard') renderDashboard();
@@ -272,10 +284,14 @@ async function boot() {
 
   renderMemberSelects();
   renderKanban();
-  $('t-end').valueAsDate = new Date();
+  $('t-end').value = localDateStr();
 
   // Auth is optional: if it isn't configured the app stays on localStorage.
-  initAuth({ onAdapterChange: useAdapter }).catch((e) => console.warn('[auth] disabled', e));
+  const onAdapterChange = async (adapter) => {
+    await useAdapter(adapter);
+    applyTimerCarry();
+  };
+  initAuth({ onAdapterChange }).catch((e) => console.warn('[auth] disabled', e));
 
   console.info(`[boot] ${getTasks().length} task(s) loaded — ${t('view_kanban')}`);
 }

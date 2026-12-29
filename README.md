@@ -10,7 +10,7 @@ A project management **Single Page Application** — Kanban, calendar and analyt
 vanilla JavaScript with no UI framework. It runs entirely offline against `localStorage`, and
 optionally syncs to Cloud Firestore behind a Firebase login — one Firebase project covers both.
 
-[Explore Demo](https://allan1114.github.io/my-project-tracker) ·
+[Explore Demo](https://my-project-tracker-beta.vercel.app) ·
 [Report Bug](https://github.com/allan1114/my-project-tracker/issues) ·
 [Request Feature](https://github.com/allan1114/my-project-tracker/issues)
 
@@ -109,7 +109,7 @@ token-exchange server, and no second service to sign up for.
 1. Create a project at [console.firebase.google.com](https://console.firebase.google.com).
 2. **Authentication → Sign-in method →** enable **Google**.
 3. **Authentication → Settings → Authorized domains →** add your deploy domain
-   (`allan1114.github.io`) and `localhost`.
+   (`my-project-tracker-beta.vercel.app`) and `localhost`.
 4. **Firestore Database → Create database** — pick a region; start in production mode, since the
    rules in this repo replace the default ones in the next step.
 5. Deploy the access rules:
@@ -124,8 +124,9 @@ token-exchange server, and no second service to sign up for.
 cp .env.example .env.local   # then fill in the four VITE_FIREBASE_* values
 ```
 
-For the GitHub Pages deploy, set the same names as **repository variables**
-(Settings → Secrets and variables → Actions → Variables); `.github/workflows/deploy.yml` reads them.
+The live site is deployed by Vercel: set the same names under **Project Settings → Environment
+Variables** there and redeploy. The GitHub Pages workflow (`.github/workflows/deploy.yml`) is off by
+default and only runs when started by hand.
 
 > **On these keys:** the Firebase API key is a *public client identifier*. It ships inside the
 > JavaScript bundle by design, and access is controlled by Firebase Auth settings and the Firestore
@@ -141,7 +142,8 @@ Firestore is the default, but the Supabase adapter is still supported for boards
 Postgres. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard), run
 `supabase/migrations/0001_init.sql`, add **Firebase** under **Authentication → Sign In / Providers →
 Third-Party Auth** (without it `auth.jwt()` carries no Firebase claims and every query returns zero
-rows), then fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+rows), give each Firebase user the custom claim `role: "authenticated"` (without it Supabase treats
+them as `anon`, which this schema denies), then fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
 Setting both is what selects it: with those two variables filled in the app uses Supabase, otherwise
 Firestore. `VITE_CLOUD_BACKEND=firestore` or `=supabase` forces either one regardless. The Supabase

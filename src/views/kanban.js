@@ -87,7 +87,6 @@ export function renderKanban() {
     const card = document.createElement('div');
     card.className = 'task-card' + (isOverdue(t, today) ? ' overdue' : '');
     card.draggable = true;
-    card.id = t.id;
     card.dataset.action = 'openTask';
     card.dataset.id = t.id;
     card.ondragstart = (ev) => ev.dataTransfer.setData('text', t.id);

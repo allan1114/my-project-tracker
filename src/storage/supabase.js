@@ -14,7 +14,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { getIdToken } from '../auth/firebase.js';
-import { normalizeTask } from '../util/task.js';
+import { isIsoTime, normalizeTask } from '../util/task.js';
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -106,12 +106,14 @@ export async function createSupabaseAdapter(user) {
   async function writeChildren(taskId, task) {
     // Child rows are small and bounded; replacing them is simpler and less
     // error-prone than diffing, and happens only for tasks that actually changed.
-    await Promise.all([
+    const cleared = await Promise.all([
       client.from('task_tags').delete().eq('task_id', taskId),
       client.from('checklist_items').delete().eq('task_id', taskId),
       client.from('attachments').delete().eq('task_id', taskId),
       client.from('comments').delete().eq('task_id', taskId)
     ]);
+    // Inserting after a failed delete would duplicate every child row.
+    cleared.forEach(check);
 
     const jobs = [];
     if (task.tags?.length) {
@@ -138,7 +140,9 @@ export async function createSupabaseAdapter(user) {
             task_id: taskId,
             author_uid: uid,
             author_name: c.author,
-            body: c.text
+            body: c.text,
+            // Rows are replaced on every save, so keep the original time.
+            created_at: isIsoTime(c.time) ? c.time : new Date().toISOString()
           }))
         )
       );
@@ -152,7 +156,12 @@ export async function createSupabaseAdapter(user) {
     uid,
 
     async load() {
-      const members = await loadMembers();
+      let members = await loadMembers();
+      if (!members.length) {
+        // The default member needs a row, or tasks assigned to it save as null.
+        await this.saveMembers(['Me']);
+        members = await loadMembers();
+      }
 
       const { data, error } = await client
         .from('tasks')
@@ -165,7 +174,7 @@ export async function createSupabaseAdapter(user) {
       if (error) throw new Error(error.message);
 
       const tasks = data.map((row) => rowToTask(row, membersById));
-      fingerprints = new Map(tasks.map((t) => [t.id, taskFingerprint(t)]));
+      fingerprints = new Map(tasks.map((t, position) => [t.id, taskFingerprint(t) + '|' + position]));
 
       const { data: acts, error: actErr } = await client
         .from('activities')
@@ -234,6 +243,7 @@ export async function createSupabaseAdapter(user) {
 
     /** Push a local snapshot into an empty cloud account (first sign-in). */
     async importSnapshot({ tasks, members }) {
+      await loadMembers();
       if (members?.length) await this.saveMembers(members);
       if (tasks?.length) {
         fingerprints = new Map();

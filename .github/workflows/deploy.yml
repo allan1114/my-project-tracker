@@ -1,8 +1,8 @@
 name: Deploy to GitHub Pages
 
+# Vercel hosts the live site. Pages is not enabled on this repository, so this
+# runs only by hand; enable Pages (Source: GitHub Actions) before using it.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

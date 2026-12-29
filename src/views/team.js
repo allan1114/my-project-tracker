@@ -24,7 +24,10 @@ export function renderMemberSelects() {
     `<option value="">${escapeHtml(t('unassigned'))}</option>` +
     members.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
 
-  $('t-assignee').innerHTML = opts;
+  const quickAdd = $('t-assignee');
+  const picked = quickAdd.value;
+  quickAdd.innerHTML = opts;
+  if (members.includes(picked)) quickAdd.value = picked;
   refreshAssigneeOptions(opts);
 
   // Preserve the active filter across a re-render, otherwise adding a member
