@@ -32,7 +32,9 @@ export function normalizeTask(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
 
   const t = {
-    id: typeof raw.id === 'string' && raw.id ? raw.id : newId(),
+    // Ids become Firestore path segments; '/', '..' or '__x__' would make every
+    // later save throw.
+    id: typeof raw.id === 'string' && /^(?!__)[\w-]{1,128}$/.test(raw.id) ? raw.id : newId(),
     name: clampStr(raw.name, MAX_NAME_LEN) || '(untitled)',
     status: STATUSES.includes(raw.status) ? raw.status : 'todo',
     priority: PRIORITIES.includes(raw.priority) ? raw.priority : 'Medium',
@@ -41,7 +43,8 @@ export function normalizeTask(raw) {
     img: typeof raw.img === 'string' ? clampStr(raw.img, MAX_TEXT_LEN) : '',
     desc: typeof raw.desc === 'string' ? clampStr(raw.desc, 10000) : '',
     tags: Array.isArray(raw.tags)
-      ? raw.tags.filter((x) => typeof x === 'string' && x).map((x) => clampStr(x, 50))
+      ? // Unique: (task_id, tag) is the primary key in Postgres.
+        [...new Set(raw.tags.filter((x) => typeof x === 'string' && x).map((x) => clampStr(x, 50)))]
       : [],
     checklist: Array.isArray(raw.checklist)
       ? raw.checklist
@@ -113,6 +116,11 @@ export function elapsedSeconds(t, now = Date.now()) {
 export function formatDuration(seconds) {
   const s = Math.max(0, Math.floor(seconds));
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
+}
+
+/** Comment times are stored as ISO; older ones are already-localized text. */
+export function isIsoTime(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(s) && !Number.isNaN(Date.parse(s));
 }
 
 export function isOverdue(t, today) {

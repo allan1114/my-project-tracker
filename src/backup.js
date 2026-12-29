@@ -1,7 +1,7 @@
 /** JSON backup export and import. */
 
 import { clampStr, localDateStr } from './util/dom.js';
-import { normalizeTask, MAX_NAME_LEN } from './util/task.js';
+import { newId, normalizeTask, MAX_NAME_LEN } from './util/task.js';
 import { pick } from './i18n.js';
 import {
   getTasks, getMembers, getActivities,
@@ -40,6 +40,11 @@ export function parseBackup(raw) {
   if (!Array.isArray(raw.tasks) && !Array.isArray(raw.members)) throw new Error('no tasks or members');
 
   const tasks = Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTask).filter(Boolean) : null;
+  const seen = new Set();
+  tasks?.forEach((t) => {
+    if (seen.has(t.id)) t.id = newId();
+    seen.add(t.id);
+  });
   const skipped = Array.isArray(raw.tasks) ? raw.tasks.length - tasks.length : 0;
 
   const members = Array.isArray(raw.members)
@@ -65,6 +70,13 @@ export function importData(event) {
   reader.onload = (ev) => {
     try {
       const parsed = parseBackup(JSON.parse(ev.target.result));
+      if (
+        parsed.tasks && getTasks().length &&
+        !confirm(pick(
+          `匯入會取代現有 ${getTasks().length} 個任務，無法復原。繼續？`,
+          `Importing replaces your ${getTasks().length} existing task(s) and cannot be undone. Continue?`
+        ))
+      ) return;
       if (parsed.tasks) replaceTasks(parsed.tasks);
       if (parsed.members) setMembers(parsed.members);
       if (parsed.activities) setActivities(parsed.activities);

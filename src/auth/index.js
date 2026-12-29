@@ -6,13 +6,14 @@
  * branch on whether auth exists — they just get a user or null.
  */
 
-import { $ } from '../util/dom.js';
+import { $, escapeHtml } from '../util/dom.js';
 import { t, pick } from '../i18n.js';
 // Static: the local adapter is in the entry chunk anyway (main.js needs it to
 // boot), so importing it dynamically here only produced a bundler warning.
 import { createLocalAdapter } from '../storage/local.js';
 
 let user = null;
+let synced = false;
 let handlers = {};
 
 export function currentUser() {
@@ -36,10 +37,12 @@ export function renderAuthChip() {
     return;
   }
   if (user) {
-    const label = currentUserName() || '';
-    const initial = (label[0] || '?').toUpperCase();
+    // The display name is whatever the user typed into their Google profile.
+    const name = currentUserName() || '';
+    const label = escapeHtml(name);
+    const initial = escapeHtml((name[0] || '?').toUpperCase());
     box.innerHTML =
-      `<span class="auth-user"><span class="sync-dot cloud" title="Synced"></span>` +
+      `<span class="auth-user"><span class="sync-dot${synced ? ' cloud" title="Synced' : ''}"></span>` +
       `<span class="auth-avatar">${initial}</span>${label}</span>` +
       `<button class="nav-btn" data-action="signOut">${t('sign_out')}</button>`;
   } else {
@@ -61,8 +64,20 @@ export async function initAuth(opts = {}) {
   const { watchAuth } = await import('./firebase.js');
   await watchAuth(async (nextUser) => {
     user = nextUser;
+    synced = false;
     renderAuthChip();
-    await handlers.onAdapterChange?.(await adapterForUser(nextUser));
+    const next = await adapterForUser(nextUser);
+    if (user !== nextUser) return; // signed out or switched while connecting
+    try {
+      await handlers.onAdapterChange?.(next);
+      if (user !== nextUser) return;
+      synced = next.isCloud;
+      renderAuthChip();
+    } catch (e) {
+      if (user !== nextUser) return;
+      reportCloudUnavailable(e);
+      await handlers.onAdapterChange?.(createLocalAdapter());
+    }
   });
 }
 
@@ -93,6 +108,11 @@ async function createCloudAdapter(nextUser) {
   return createFirestoreAdapter(nextUser);
 }
 
+function reportCloudUnavailable(e) {
+  console.error('[auth] cloud storage unavailable, staying local', e);
+  alert(pick('無法連線至雲端資料庫，改用本機儲存', 'Cloud database unavailable — using local storage'));
+}
+
 async function adapterForUser(nextUser) {
   if (!nextUser) return createLocalAdapter();
   try {
@@ -103,8 +123,7 @@ async function adapterForUser(nextUser) {
     await offerMigration(cloud);
     return cloud;
   } catch (e) {
-    console.error('[auth] cloud storage unavailable, staying local', e);
-    alert(pick('無法連線至雲端資料庫，改用本機儲存', 'Cloud database unavailable — using local storage'));
+    reportCloudUnavailable(e);
     return createLocalAdapter();
   }
 }

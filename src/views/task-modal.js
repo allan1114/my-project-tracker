@@ -1,11 +1,11 @@
 /** Task detail modal: metadata, timer, checklist, comments, attachments. */
 
-import { $, escapeHtml, safeUrl, clampStr, trapFocus } from '../util/dom.js';
+import { $, escapeHtml, safeUrl, clampStr, trapFocus, releaseFocusTrap } from '../util/dom.js';
 import {
   MAX_NAME_LEN, MAX_TEXT_LEN, MAX_FILE_SIZE_BYTES,
-  newId, normalizeTask, finalizeTimer, elapsedSeconds, formatDuration
+  newId, normalizeTask, finalizeTimer, elapsedSeconds, formatDuration, isIsoTime
 } from '../util/task.js';
-import { pick, isZh } from '../i18n.js';
+import { pick, localeTag } from '../i18n.js';
 import {
   getTasks, findTask, commit, flushTasks, removeTask, logActivity,
   anyTimerRunning, startHeartbeat, stopHeartbeat
@@ -120,7 +120,7 @@ export function updateTaskMeta() {
   t.priority = $('m-priority').value;
   t.img = clampStr($('m-img').value, MAX_TEXT_LEN);
   t.desc = clampStr($('m-desc').value, 10000);
-  t.tags = $('m-tags').value.split(',').map((x) => x.trim()).filter(Boolean).map((x) => clampStr(x, 50));
+  t.tags = [...new Set($('m-tags').value.split(',').map((x) => clampStr(x.trim(), 50)).filter(Boolean))];
   commit();
 }
 
@@ -152,6 +152,7 @@ export function deleteCurrentTask() {
 function closeTaskModal() {
   $('taskModal').classList.remove('active');
   onTaskModalClosed();
+  releaseFocusTrap();
 }
 
 /* ---------- timer ---------- */
@@ -248,7 +249,7 @@ export function renderComments(t) {
   $('comment-list').innerHTML = t.comments
     .map(
       (c) =>
-        `<li class="comment-item"><div class="comment-header"><span>${escapeHtml(c.author || 'Unknown')}</span> <span>${escapeHtml(c.time)}</span></div><div>${escapeHtml(c.text)}</div></li>`
+        `<li class="comment-item"><div class="comment-header"><span>${escapeHtml(c.author || 'Unknown')}</span> <span>${escapeHtml(isIsoTime(c.time) ? new Date(c.time).toLocaleString(localeTag()) : c.time)}</span></div><div>${escapeHtml(c.text)}</div></li>`
     )
     .join('');
 }
@@ -263,7 +264,7 @@ export function addComment(authorName) {
   t.comments.push({
     text,
     author: authorName || t.assignee || 'Me',
-    time: new Date().toLocaleString(isZh() ? 'zh-HK' : 'en-US')
+    time: new Date().toISOString()
   });
   input.value = '';
   commit();

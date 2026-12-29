@@ -19,7 +19,7 @@
  */
 
 import {
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc,
+  getFirestore, collection, doc, getDoc, getDocs, getDocsFromServer, setDoc, addDoc,
   writeBatch, query, orderBy, limit
 } from 'firebase/firestore';
 import { ensureApp } from '../auth/firebase.js';
@@ -127,7 +127,7 @@ export async function createFirestoreAdapter(user) {
 
     async load() {
       const [taskSnap, boardSnap, actSnap] = await Promise.all([
-        getDocs(query(tasksCol, orderBy('position'))),
+        getDocsFromServer(query(tasksCol, orderBy('position'))),
         getDoc(boardDoc),
         getDocs(query(actsCol, orderBy('createdAt', 'desc'), limit(MAX_ACTIVITIES)))
       ]);
@@ -204,7 +204,9 @@ export async function createFirestoreAdapter(user) {
     },
 
     async isEmpty() {
-      const snap = await getDocs(query(tasksCol, limit(1)));
+      // From the server: offline, getDocs() reports an unseen board as empty and
+      // we would offer to upload over it.
+      const snap = await getDocsFromServer(query(tasksCol, limit(1)));
       return snap.empty;
     }
   };

@@ -85,11 +85,14 @@ export function createLocalAdapter() {
   };
 }
 
-/** Raw snapshot of local data, used to offer a one-time upload at first sign-in. */
+const asArray = (v) => (Array.isArray(v) ? v : []);
+
+/** Snapshot of local data, used to offer a one-time upload at first sign-in. */
 export function readLocalSnapshot() {
   return {
-    tasks: safeStorageGet(KEYS.tasks, []),
-    members: safeStorageGet(KEYS.members, []),
+    // Normalized: Firestore rejects the undefined fields of an older task shape.
+    tasks: asArray(safeStorageGet(KEYS.tasks, [])).map(normalizeTask).filter(Boolean),
+    members: asArray(safeStorageGet(KEYS.members, [])).filter((m) => typeof m === 'string' && m),
     activities: safeStorageGet(KEYS.activities, [])
   };
 }

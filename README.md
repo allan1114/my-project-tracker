@@ -141,7 +141,8 @@ Firestore is the default, but the Supabase adapter is still supported for boards
 Postgres. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard), run
 `supabase/migrations/0001_init.sql`, add **Firebase** under **Authentication → Sign In / Providers →
 Third-Party Auth** (without it `auth.jwt()` carries no Firebase claims and every query returns zero
-rows), then fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+rows), give each Firebase user the custom claim `role: "authenticated"` (without it Supabase treats
+them as `anon`, which this schema denies), then fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
 Setting both is what selects it: with those two variables filled in the app uses Supabase, otherwise
 Firestore. `VITE_CLOUD_BACKEND=firestore` or `=supabase` forces either one regardless. The Supabase
